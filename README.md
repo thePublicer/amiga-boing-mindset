@@ -38,7 +38,33 @@ If you have access, `git submodule update --init` fetches them. **If you don't**
 
 ![The port running on an emulated 1984 Mindset](docs/mindset-port.png)
 
-There is also a native port to the **Mindset** (1984, 80186), in 80186 assembly: `./scripts/build-mindset.sh` makes a DOS `BOING.COM` and a self-booting floppy image, `./scripts/run-mindset.sh` runs it in the Mindset_Rust emulator. It needs none of `vendor/`. See **[docs/MINDSET-PORT.md](docs/MINDSET-PORT.md)**.
+There is also a native port to the **Mindset**, a 1984 computer with a 6 MHz 80186, a graphics co-processor, 16 colours and a programmable sound processor. It is written in 80186 assembly and needs none of `vendor/`.
+
+```sh
+./scripts/build-mindset.sh          # needs yasm (or nasm) and python3
+./scripts/run-mindset.sh            # run it in the Mindset_Rust emulator
+./scripts/run-mindset.sh --stereo   # ... with the Stereo Sound Module fitted
+```
+
+The build makes `build/mindset/boing.img`, a floppy that boots straight into the demo, and `BOING.COM`, which runs from the Mindset's MS-DOS. **Space** pauses, **Esc** quits. The emulator and a Mindset system ROM are not included.
+
+### How it works
+
+The motion is the Amiga program's own integer arithmetic, one step per video field. What differs is how the picture and sound get out, because the Mindset has none of the Amiga hardware the demo leans on:
+
+| | Amiga | Mindset |
+|---|---|---|
+| **Moving the ball** | scrolls a playfield; the ball is never redrawn | redraws the ball in every field |
+| **Spinning it** | cycles 14 palette colours | cycles 12, with two versions of the ball picture |
+| **Shadow and room** | an extra bitplane, combined by the hardware | combined by the program as it draws |
+| **"Boing!"** | Paula plays the sample by DMA | a timer interrupt sends about 7,000 samples a second to the sound chip |
+
+1. **At build time**, `mkassets.py` runs the Amiga's sphere maths to make the ball picture, and resamples `boing.samples` at the floor and wall pitches.
+2. **At start-up** (about 3 seconds), the program draws the room and turns the ball picture into machine code that draws it. That code writes each pixel once, with its final colour, so nothing is erased and nothing flickers.
+3. **In every field**, an interrupt fires as the screen's beam nears the bottom of the ball. The program then steps the colours and the physics, and redraws the ball behind the beam, finishing before the beam comes round again. That avoids tearing with only one frame buffer.
+4. **On an impact**, it starts the floor or wall sound. If the optional Stereo Sound Module is fitted, it pans as the Amiga does: the speaker farther from the ball is quieter and slightly late. Otherwise the sound is mono.
+
+It runs at 60 Hz, like an NTSC Amiga. In the emulator, every pixel of thousands of fields matched a model of the Amiga program; it has not been run on a real Mindset. Design details, differences, verification and pitfalls: **[docs/MINDSET-PORT.md](docs/MINDSET-PORT.md)**.
 
 ## Layout
 
