@@ -24,6 +24,20 @@
 
 ## How it works
 
+**Packed pixels, not bitplanes.** The Amiga is planar; the Mindset keeps each pixel's 4-bit colour number in one piece, two pixels to a byte with the left one in the high half:
+
+| | Amiga (planar) | Mindset (packed) |
+|---|---|---|
+| One pixel | 1 bit in each of 5 bitplanes | 4 bits side by side |
+| A 16-bit word | 1 bit each for 16 pixels | 4 complete pixels |
+| A row of 320 | 40 bytes in each of 5 planes | 160 bytes in one block |
+
+- There is one picture layer. The Amiga's room has a bitplane of its own that the hardware combines with the ball; here the program has to write the combined result.
+- One 16-bit write sets four finished pixels instead of touching five planes, which helps the CPU to redraw the ball in every field.
+- The ball can sit in four ways within a word, so each needs its own drawing code.
+
+One planar idea survives in the colour numbers: grey is 0, shadow 1, wire 2 and shadowed wire 3, so bit 0 acts as a shadow plane. At start-up `OR 1111h` darkens the room four pixels at a time into a second copy, and the drawing code takes the shadowed pixels from there.
+
 **18 colours in 16 registers.** The Amiga shows grey, shadow, wire, shadowed wire and 14 cycled stripes. That leaves 12 Mindset registers for the stripes. At any one phase only some neighbouring stripes differ, so there are two versions of the ball that merge different neighbours: one is right for phases 0–3 and 7–10, the other for 4–6 and 11–13. The spin is still colour cycling, one step per field, and all 28 phase/direction combinations show exactly the Amiga's stripes, pink glint included.
 
 **No scrolling, so redraw.** The Amiga moves the ball by scrolling a playfield. The Mindset cannot, and has only one frame buffer in 16 colours. At start-up the program turns the ball into drawing code, one routine for each of the four pixel positions within a word. A routine writes the ball, its shadow and a margin of clean room, each pixel once with its final value: nothing is erased, so nothing flickers. A fifth routine, for the ball at the right wall, stays off the end of the row.
