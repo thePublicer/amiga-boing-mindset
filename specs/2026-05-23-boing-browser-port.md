@@ -330,7 +330,7 @@ Alternative — if licensing the original sample is a concern (it should not be;
 
 #### 9.3 Stereo pan — volume + inter-aural time delay
 
-This is the subtle bit. Don't just `pan = x / RIGHT`. The AMICUS source plays the sample on TWO channels:
+This is the subtle bit. Don't just `pan = -x / RIGHT`. The AMICUS source plays the sample on TWO channels:
 
 - **Lead channel** (the side the ball is closer to): full volume, sample plays from offset 0.
 - **Follow channel** (the far side): reduced volume AND starts playing the sample a few samples later, i.e. an **inter-aural time delay**.
@@ -338,8 +338,8 @@ This is the subtle bit. Don't just `pan = x / RIGHT`. The AMICUS source plays th
 The volume of the follow channel is `vol * (54613 - |balance|) / 54613` where `balance` is the X position projected to a signed range. Re-target to browser:
 
 ```
-// pan in [-1, +1] from ball X position
-let pan = clamp(x / RIGHT, -1, +1);
+// pan in [-1, +1] from ball X position; + = right (the ball is at screen X 160 - x)
+let pan = clamp(-x / RIGHT, -1, +1);
 let leadGain = vol;
 let followGain = vol * (1 - Math.abs(pan));
 let delaySeconds = Math.abs(pan) * MAX_DELAY_SEC;  // try 4-8 ms max
@@ -351,7 +351,7 @@ let delaySeconds = Math.abs(pan) * MAX_DELAY_SEC;  // try 4-8 ms max
 
 Max delay should be in the 4–8 ms range to feel natural. The AMICUS source uses `_maxDelay = 10` "demo units" which translates to roughly 10 ms at the typical sample rate.
 
-For floor bounces, balance is `-_x * 384` (effectively `pan = -x / RIGHT` since the floor sound spatializes opposite to ball position — the impact is *under* the ball). For wall bounces, balance is hard-coded `+30000` (left wall → pan right) or `-30000` (right wall → pan left) — the impact comes from the opposite side. See `src/main.s:1747` and `:1762`.
+For floor bounces, balance is `-_x * 384` (effectively `pan = -x / RIGHT`): the ball is drawn at screen X `160 - x`, so the sound comes from the side the ball is on. For wall bounces, balance is hard-coded `+30000` at `x = LEFT` (the ball is at the screen's right → pan right) or `-30000` at `x = RIGHT` (screen's left → pan left). See `.audio_floor`, `.audio_left` and `.audio_right` in `src/main.s`, and [ANIMATION-DETAILS.md](../docs/ANIMATION-DETAILS.md) §3 and §7.
 
 ### 10. Interaction
 

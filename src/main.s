@@ -1757,8 +1757,8 @@ _main               link       a6,#-$00B2                   ; allocate locals (1
 ; For floor bounce we use _bperiod / _bvolume (deeper, louder) and a
 ; balance computed from the ball's X position:
 ;     balance = -_x * 128 + (-_x * 256) = -_x * 384
-; i.e. the louder the ball is off-center, the louder on the opposite
-; speaker. The sign of -_x mirrors the screen position to the speakers.
+; The ball is at screen X 160 - _x, so -_x puts the sound on the ball's
+; side. (_Boing reads the low word only: it wraps to the right for _x >= 86.)
 ;------------------------------------------------------------------------------
 .audio_floor                move.l     (a4),d3                      ; D3 = _x
                     neg.l      d3                           ; D3 = -_x
@@ -1780,8 +1780,8 @@ _main               link       a6,#-$00B2                   ; allocate locals (1
 
 ;------------------------------------------------------------------------------
 ; .audio_left - audio dispatch for "bounced off left wall" (_boing == 2).
-; Balance = $7530 = +30000 (mostly right channel; ball hit left wall so
-; sound comes from the right).
+; Balance = $7530 = +30000 (mostly right channel). "Left" is the limit of
+; _x: at _x = -80 the ball is at the RIGHT of the screen (160 - _x).
 ;------------------------------------------------------------------------------
 .audio_left                pea        ($7530).w                    ; balance = +30000 (pan right)
                     move.w     (_svolume),d3
@@ -1796,7 +1796,7 @@ _main               link       a6,#-$00B2                   ; allocate locals (1
 
 ;------------------------------------------------------------------------------
 ; .audio_right - audio dispatch for "bounced off right wall" (_boing == 3).
-; Balance = $FFFF8AD0 = -30000 (mostly left channel; ball hit right wall).
+; Balance = $FFFF8AD0 = -30000 (mostly left channel; ball at screen left).
 ;------------------------------------------------------------------------------
 .audio_right                move.l     #$FFFF8AD0,-(sp)             ; balance = -30000 (pan left)
                     move.w     (_svolume),d3
