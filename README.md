@@ -34,6 +34,12 @@ vendor/
 
 If you have access, `git submodule update --init` fetches them. **If you don't**, supply your own copies in that exact layout — e.g. the NDK 1.3 includes and Kickstart ROMs (**1.3 required**, 2.04 optional) from [Cloanto Amiga Forever](https://www.amigaforever.com/), and `mathtrans.library` from a Workbench 1.3 disk. `scripts/build.sh` requires the 1.3 ROM and uses 2.04 as the default boot ROM when it's present; it tells you what's missing.
 
+## Mindset port
+
+![The port running on an emulated 1984 Mindset](docs/mindset-port.png)
+
+There is also a native port to the **Mindset** (1984, 80186), in 80186 assembly: `./scripts/build-mindset.sh` makes a DOS `BOING.COM` and a self-booting floppy image, `./scripts/run-mindset.sh` runs it in the Mindset_Rust emulator. It needs none of `vendor/`. See **[docs/MINDSET-PORT.md](docs/MINDSET-PORT.md)**.
+
 ## Layout
 
 ```
@@ -48,8 +54,9 @@ src/                 demo sources (assembled into one binary)
     boing.samples        the "BOING!" 8-bit PCM
     Boing.info           Workbench icon
     uae/                 FS-UAE run-target skeleton (config + startup-sequence + UAEquit)
+mindset/             the Mindset port: 80186 sources + asset and disk builders
 vendor/              copyrighted NDK includes / mathtrans.library / Kickstart ROM (private submodule)
-scripts/             build.sh, run.sh
+scripts/             build.sh, run.sh; build-mindset.sh, run-mindset.sh
 docs/                analysis & reference (see below)
 specs/               handoff spec for a separate browser-port project
 archive/             unmodified originals (Sintonen disasm + Maher's C reconstruction)
@@ -62,6 +69,7 @@ build/               assembler output (git-ignored)
 - **[docs/RUNNING.md](docs/RUNNING.md)** — build & run (macOS / Linux / Windows), toolchain, `vendor/`, gotchas.
 - **[docs/DEVIATIONS.md](docs/DEVIATIONS.md)** — the two deliberate changes this repo makes to the original AMICUS source (auto-start; KS2.0+ frame-rate fix), and how to re-verify.
 - **[docs/ANIMATION-DETAILS.md](docs/ANIMATION-DETAILS.md)** — motion/timing/distances, measured from a UAE recording and reconciled with source (for recreating the animation).
+- **[docs/MINDSET-PORT.md](docs/MINDSET-PORT.md)** — the Mindset port: building, design, differences, verification.
 - **[docs/BOING-ANALYSIS.md](docs/BOING-ANALYSIS.md)** — per-function analysis of the source.
 - **[docs/AMIGA-KNOWHOW.md](docs/AMIGA-KNOWHOW.md)** — Amiga 1000 hardware/OS reference, scoped to what this demo uses.
 - **[docs/DEMO-BACKGROUND.md](docs/DEMO-BACKGROUND.md)** — history, cultural context, variant lineage.

@@ -13,7 +13,7 @@ Buildable, annotated 68000 assembly of the AMICUS Disk 9 "polite" Amiga Boing Ba
 
 ## Layout
 
-`src/` = the demo (entry `boing.s` + five `.s` files + `assets/`, incl. `assets/uae/` run-target skeleton). `vendor/` = copyrighted NDK includes + `mathtrans.library` + Kickstart ROM (**private submodule**). `uae/` = generated FS-UAE run target (git-ignored). `docs/` = analysis. `archive/` = unmodified originals. `scripts/` = build/run. `build/` = output (git-ignored).
+`src/` = the demo (entry `boing.s` + five `.s` files + `assets/`, incl. `assets/uae/` run-target skeleton). `mindset/` = the 80186 port to the 1984 Mindset (own build, no `vendor/`; read [docs/MINDSET-PORT.md](docs/MINDSET-PORT.md) before editing). `vendor/` = copyrighted NDK includes + `mathtrans.library` + Kickstart ROM (**private submodule**). `uae/` = generated FS-UAE run target (git-ignored). `docs/` = analysis. `archive/` = unmodified originals. `scripts/` = build/run. `build/` = output (git-ignored).
 
 ## Things to know before editing
 
@@ -30,6 +30,7 @@ Buildable, annotated 68000 assembly of the AMICUS Disk 9 "polite" Amiga Boing Ba
 - `CLAUDE.md` — this file: how to work in the repo.
 - `docs/RUNNING.md` — build & run, toolchain, `vendor/`, the boot gotcha.
 - `docs/DEVIATIONS.md` — the changes vs the original AMICUS source (auto-start; KS2.0+ frame-rate fix) + re-verify steps. **Canonical**; README/CLAUDE/RUNNING/ANIMATION-DETAILS only link here.
+- `docs/MINDSET-PORT.md` — the Mindset (80186) port in `mindset/`: build, design, differences, pitfalls.
 - `docs/ANIMATION-DETAILS.md` — measured motion/timing/distances.
 - `docs/BOING-ANALYSIS.md` — per-function source analysis.
 - `docs/AMIGA-KNOWHOW.md` — Amiga hardware/OS reference.
