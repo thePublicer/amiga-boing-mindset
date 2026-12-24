@@ -11,6 +11,8 @@
 
 `build/mindset/boing.img` is a 360 KB floppy that boots straight into the demo (about 3 seconds of set-up show the empty room first). `BOING.COM`, also on that disk, runs from the Mindset's MS-DOS; 256 KB of RAM is enough. **Space** pauses, **Esc** quits.
 
+`./scripts/run-mindset.sh --stereo` fits the emulated machine with the Stereo Sound Module; the program finds it by itself.
+
 `run-mindset.sh` looks for the emulator in `../Mindset_Rust` and the ROM next to it; set `MINDSET_EMU` and `MINDSET_ROM` otherwise.
 
 | File | |
@@ -28,22 +30,26 @@
 
 The CPU does this rather than the co-processor. Three overlapping blits (room, shadow, ball) come to about 94,000 of a field's 100,000 clocks by the emulator's timing, and would flicker. The co-processor draws the room's grid.
 
-**Racing the beam.** The display interrupt is set to the ball's last row, and moves with it. The redraw starts when the beam has passed the old ball and finishes before it returns.
+**Racing the beam.** The display interrupt is set 24 rows above the ball's last row, and moves with it. The redraw starts at the top of the ball, far behind the beam and slower than it, and finishes before the beam returns. The 24 rows also give the palette call time before the vertical blank when the ball is at the bottom.
 
 **Sound.** The sound processor's "see-through" mode passes bytes to its DAC. 80186 timer 1 sends about 7,000 a second, which suits an output filter that ends near 3.5 kHz. Pitch and volume of the two impacts are applied when the samples are built.
 
+**Stereo.** The optional Stereo Sound Module is a second sound processor on the right channel. The program looks for its ID (13h) in the BIOS's module table (GET MODULE ID TABLE, INT EEh AH=20h), so it may be in any slot. If it is there, the program pans as the Amiga does (ANIMATION-DETAILS §7): the near speaker plays the sample as it is, the far one plays it quieter and up to 10 ms later. The interrupt reads the sample a second time, further back, and scales it through a table made at start-up. The Amiga's wrapped balance is kept, so a floor bounce at the far left is heard from the right. Without the module, the mono interrupt routine is used.
+
 ## Differences from the Amiga
 
-- **Mono.** The Amiga pans by volume and delay. The Mindset's optional second sound module is not used.
+- **Mono without the Stereo Sound Module.**
 - **60 Hz.** One step per field, like an NTSC Amiga: 20 % faster than the PAL recording in ANIMATION-DETAILS.
 - **Colours** are the nearest of the Mindset's 3-bit levels: the background is `B6B6B6` instead of `AAAAAA`.
 - The room is drawn 1:1; pixel shape depends on the monitor.
 
-**Direction.** `_x` goes into `RxOffset`, which moves the *window*, so the ball is at **160 − x**: it sets off to the left and ranges over 56…240. `docs/hero.gif` shows the same. (ANIMATION-DETAILS §3 says `160 + x`.)
+**Direction.** `_x` goes into `RxOffset`, which moves the *window*, so the ball is at **160 − x**: it sets off to the left and ranges over 56…240. `docs/hero.gif` shows the same.
 
 ## Verification
 
-Checked in the Mindset_Rust emulator, not on a real Mindset. A test program built on its library compared every displayed field with an independent model of the Amiga program (the bitmap from `mkassets.py`, the physics and the palette rule), over thousands of fields: booted on the M1001 and the Mindset II, and under MS-DOS on a 256 KB M1001. All 64,000 pixels matched in every field, with no field missed; the CPU was idle for at least 22 % of each. The model itself was compared with the FS-UAE capture `docs/hero.gif`: about 0.5 % of pixels differ, in a scaled and palette-reduced GIF.
+Checked in the Mindset_Rust emulator, not on a real Mindset. A test program built on its library compared every displayed field with an independent model of the Amiga program (the bitmap from `mkassets.py`, the physics and the palette rule), over thousands of fields: booted on the M1001 and the Mindset II, each with and without the stereo module, and under MS-DOS on a 256 KB M1001. All 64,000 pixels matched in every field, with no field missed; the CPU was idle for at least 23 % of each, or 13 % with the module. The model itself was compared with the FS-UAE capture `docs/hero.gif`: about 0.5 % of pixels differ, in a scaled and palette-reduced GIF.
+
+The stereo sound was recorded over 177 impacts and compared with the arithmetic of `_Boing`: the correct side leads every time, the delay is within 0.1 ms and the far side's level within 1 % of full. The emulator has the module in slot 0 only, and that it is the right channel is the emulator's word; the Developer's Guide does not say.
 
 The emulator's bus and co-processor timing are partly estimates (its `docs/ACCURACY.md`). A slower real machine would first show tearing on the ball, then drop to half speed.
 

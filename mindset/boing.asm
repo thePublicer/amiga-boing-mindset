@@ -31,8 +31,15 @@ SHADOWED    equ SCREEN_SIZE     ; offset of the shadowed room in room_seg
 VARIANTS    equ 5               ; drawing routines: 4 pixel shifts + 1
 CODE_SLOT   equ 6*1024          ; per generated drawing routine (they take 5.3 KB)
 STACK_SIZE  equ 1024
+LEAD        equ 24              ; rows from the display interrupt to the ball's end
 
 DAC         equ 82A2h           ; sound processor, see-through mode
+STEREO_ID   equ 13h             ; module ID of the Stereo Sound Module
+VOL_MIN     equ 25              ; quietest far-side floor volume, of 63
+VOLUMES     equ 63 - VOL_MIN + 2 ; volume tables: 25-63 of 63, and the wall's
+WALL_FAR    equ 18              ; far-side wall volume, of 40 (see pan)
+WALL_DELAY  equ 68              ; ... and delay: 204 Amiga samples, 3 to 1 here
+PCM_PAD     equ 80              ; silence around the samples, > longest delay
 T1_COUNT    equ 0FF58h          ; 80186 timer 1
 T1_MAXA     equ 0FF5Ah
 T1_CON      equ 0FF5Eh
@@ -86,8 +93,8 @@ start:
 
 ; -----------------------------------------------------------------------------
 ; Main loop: one step per video field, as on the Amiga. The display interrupt
-; is set to the ball's last row, so the redraw starts as soon as the beam has
-; shown the old ball and has until the beam comes round to it again. The
+; is set near the ball's last row, so the redraw follows the beam down the old
+; ball and has until the beam comes round to it again. The
 ; palette call takes effect in the vertical blank in between. Nothing tears.
 ; -----------------------------------------------------------------------------
 main_loop:
@@ -201,7 +208,7 @@ physics:
         jle     .store_x
         neg     ax
         add     ax, 208
-.wall:  mov     word [impact], 2
+.wall:  mov     word [impact], 2        ; vx tells which wall
         neg     word [vx]
 .store_x:
         mov     [x], ax
@@ -791,8 +798,11 @@ draw_rays:
 ; =============================================================================
 ; Field interrupt
 ; =============================================================================
-; Ask for the next interrupt on the last row the ball routines painted. The
-; beam is well above that row by now, so this cannot fire twice in one field.
+; Ask for the next interrupt LEAD rows before the last one the ball routines
+; painted. The redraw starts at the ball's top, far behind the beam, and is
+; slower than it. With the ball at the bottom, LEAD is the time SET PALETTE has
+; before the vertical blank; without it the stripes were sometimes a field late.
+; The beam is above that row by now, so this cannot fire twice in one field.
 set_line:
         mov     ax, [y]
         add     ax, BALL_Y0 - MARGIN + ROWS - 1
@@ -800,6 +810,7 @@ set_line:
         jbe     .visible
         mov     ax, 199
 .visible:
+        sub     ax, LEAD
         mov     ah, 07h                 ; SET DISPLAY INTERRUPT, no marker
         xor     bx, bx
         int     0EEh
@@ -828,12 +839,12 @@ field_int:                              ; far-called by the BIOS
 ; the old sound.
 ; =============================================================================
 init_sound:
-        mov     ax, 2401h               ; SET SOUND MODE
+        call    find_stereo
+        mov     al, [csps]
+        mov     ah, 24h                 ; SET SOUND MODE
         mov     bl, 8                   ; mode 4, see-through
         int     0EEh
-        mov     dx, DAC
-        mov     al, 80h
-        out     dx, al
+        call    rest_dacs
         xor     ax, ax
         mov     es, ax
         cli
@@ -841,7 +852,11 @@ init_sound:
         mov     [old_t1], ax
         mov     ax, [es:T1_VECTOR + 2]
         mov     [old_t1 + 2], ax
-        mov     word [es:T1_VECTOR], sample_int
+        mov     bx, sample_int
+        cmp     word [stereo_dac], 0
+        je      .mono
+        mov     bx, stereo_int
+.mono:  mov     [es:T1_VECTOR], bx
         mov     [es:T1_VECTOR + 2], cs
         sti
         ret
@@ -858,9 +873,21 @@ impact_sound:
         mov     si, wall_pcm
         mov     di, wall_end
         mov     bx, WALL_COUNT
-.play:  cli
+.play:  cmp     word [stereo_dac], 0
+        je      .mono
+        call    pan
+.mono:  cli
         mov     [sample_int.ptr], si
         mov     [sample_int.end], di
+        mov     [stereo_int.ptr], si
+        mov     [stereo_int.end], di
+        cmp     word [stereo_dac], 0
+        je      .start
+        mov     [stereo_int.near], cx
+        mov     [stereo_int.far], dx
+        mov     [stereo_int.delay], bp
+        mov     [stereo_int.volume], ah
+.start:
         mov     dx, T1_MAXA
         mov     ax, bx
         out     dx, ax
@@ -877,9 +904,7 @@ stop_sound:
         mov     dx, T1_CON
         mov     ax, 4000h
         out     dx, ax
-        mov     dx, DAC
-        mov     al, 80h
-        out     dx, al
+        call    rest_dacs
         xor     ax, ax
         mov     es, ax
         cli
@@ -888,9 +913,113 @@ stop_sound:
         mov     ax, [old_t1 + 2]
         mov     [es:T1_VECTOR + 2], ax
         sti
-        mov     ax, 2401h
+        mov     al, [csps]
+        mov     ah, 24h
         mov     bl, 1                   ; mode 1, as the BIOS leaves it
         int     0EEh
+        ret
+
+; Both DACs to their mid level.
+rest_dacs:
+        mov     al, 80h
+        mov     dx, DAC
+        out     dx, al
+        mov     dx, [stereo_dac]
+        test    dx, dx
+        jz      .none
+        out     dx, al
+.none:  ret
+
+; Look for the optional Stereo Sound Module: a second sound processor, on the
+; right channel, in any of the module slots. If it is there, set stereo_dac
+; and make the volume tables: VOLUMES pages of 256 bytes, sample -> sample.
+find_stereo:
+        mov     ah, 20h                 ; GET MODULE ID TABLE
+        int     0EEh                    ; -> es:bx, cx entries, dx slot 0 port
+        push    cs
+        pop     ds
+        jcxz    .none
+.slot:  mov     al, [es:bx]
+        and     al, 7Fh                 ; bit 7: wake-up line
+        cmp     al, STEREO_ID
+        je      .found
+        inc     bx
+        add     dx, 40h
+        loop    .slot
+.none:  ret
+.found: add     dx, 2                   ; its DAC, like DAC for the on-board one
+        mov     [stereo_dac], dx
+        mov     byte [csps], 3
+        push    cs
+        pop     es
+        mov     di, volumes + 255
+        and     di, 0FF00h              ; page-aligned for stereo_int
+        mov     ax, di
+        mov     [volume_page], ah
+        mov     bx, VOL_MIN
+        mov     cx, 63
+.table: call    .scale
+        inc     bx
+        cmp     bx, 63
+        jbe     .table
+        mov     bx, WALL_FAR
+        mov     cx, 40
+.scale: mov     si, -128                ; 128 + sample * bx / cx
+.entry: mov     ax, si
+        imul    bx
+        idiv    cx
+        add     al, 128
+        stosb
+        inc     si
+        cmp     si, 128
+        jl      .entry
+        ret
+
+; The Amiga's panning (_Boing in anim.s). The near speaker plays the sample as
+; it is. The far one plays it quieter, and up to 10 ms later:
+;     volume * (54613 - |balance|) / 54613,  |balance| / 32768 * 10 ms
+; Balance is +-30000 for the walls and -384 * _x for the floor, positive to the
+; right. _Boing uses its low word only, so it wraps for _x > 85: a floor bounce
+; at the far left is heard from the right. Kept, by the 16-bit multiplication.
+; In:  si, di sample; bx timer count
+; Out: cx near port, dx far port, bp minus the delay, ah volume table page,
+;      di later by the delay; bx, si kept
+pan:
+        push    bx
+        cmp     word [impact], 1
+        je      .floor
+        mov     bp, WALL_DELAY
+        mov     bh, 63 - VOL_MIN + 1
+        mov     ax, [vx]                ; bounced to +1 at _x = -80, on the right
+        jmp     .side
+.floor: imul    cx, [x], -384
+        push    cx
+        test    cx, cx
+        jns     .positive
+        neg     cx
+.positive:
+        mov     ax, 140                 ; 10 * 3580 / period 255, as _Boing
+        mul     cx                      ; dx:ax >> 15 Amiga samples, two to one
+        mov     bp, dx                  ; of ours
+        mov     ax, 54613
+        sub     ax, cx
+        mov     cx, 63
+        mul     cx
+        mov     cx, 54613
+        div     cx
+        sub     al, VOL_MIN
+        mov     bh, al
+        pop     ax
+.side:  add     bh, [volume_page]
+        add     di, bp
+        neg     bp
+        mov     cx, [stereo_dac]
+        mov     dx, DAC
+        test    ax, ax
+        jns     .right
+        xchg    cx, dx
+.right: mov     ah, bh
+        pop     bx
         ret
 
 ; Runs 7000 times a second, so it patches its own operands.
@@ -917,6 +1046,42 @@ sample_int:
         pop     ax
         iret
 
+; The same with the Stereo Sound Module.
+stereo_int:
+        push    ax
+        push    bx
+        push    dx
+        db      0BBh                    ; mov bx, <ptr>
+.ptr:   dw      0
+        mov     al, [cs:bx]
+        db      0BAh                    ; mov dx, <near port>
+.near:  dw      0
+        out     dx, al
+        db      2Eh, 8Ah, 9Fh           ; mov bl, [cs:bx - <delay>]
+.delay: dw      0
+        db      0B7h                    ; mov bh, <volume table>
+.volume: db     0
+        mov     al, [cs:bx]
+        db      0BAh                    ; mov dx, <far port>
+.far:   dw      0
+        out     dx, al
+        mov     ax, [cs:.ptr]
+        inc     ax
+        mov     [cs:.ptr], ax
+        db      3Dh                     ; cmp ax, <end>
+.end:   dw      0
+        jb      .more
+        mov     dx, T1_CON
+        mov     ax, 4000h               ; stop the timer
+        out     dx, ax
+.more:  mov     dx, EOI
+        mov     ax, TIMER_EOI
+        out     dx, ax
+        pop     dx
+        pop     bx
+        pop     ax
+        iret
+
 ; =============================================================================
 ; Data
 ; =============================================================================
@@ -933,6 +1098,9 @@ impact: dw 0                            ; 0 none, 1 floor, 2 wall
 version: dw 0
 fields: db 0
 paused: db 0
+stereo_dac: dw 0                        ; port, 0 without the module
+csps:   db 1                            ; sound processors: 1 on-board, 2 module
+volume_page: db 0
 
 first_pal:
         dw 07000h | 555q                ; $0AAA grey
@@ -965,14 +1133,18 @@ room_lines:
 room_lines_end:
 
 ball_bits: incbin "ball.bin"
+        times PCM_PAD db 80h
 floor_pcm: incbin "floor.bin"
 floor_end:
+        times PCM_PAD db 80h
 wall_pcm: incbin "wall.bin"
 wall_end:
+        times PCM_PAD db 80h
+file_end:
 
 ; Uninitialised data, past the end of the file.
 SPAN_ROWS   equ ROWS + 2*MARGIN
-        absolute wall_end
+        absolute file_end
         alignb 2
 room_seg:   resw 1
 ball_seg:   resw 1
@@ -1005,4 +1177,5 @@ w_shadow:   resw 1
 w_keep:     resw 1
 w_ball0:    resw 1
 w_ball1:    resw 1
+volumes:    resb (VOLUMES + 1)*256      ; from the first page boundary
 prog_end:

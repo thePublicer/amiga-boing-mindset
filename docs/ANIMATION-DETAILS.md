@@ -21,7 +21,7 @@ The numbers below are **calibrated against a screen recording** (`boing-uae.mov`
 
 Everything below expands these with the per-step constants needed to reproduce them at any update rate.
 
-> ⚠ **Absolute on-screen positions are capture-relative, not source geometry.** Any X/Y screen ranges measured off a recording depend on where the PAL-overscan play area landed in that capture's frame (and on whether it's a full-screen or cropped grab). The **source** centres the ball at screen **(160, 100)** (the projection's `+160`/`+100`) with the floor near `y ≈ 150`. The **amplitudes** (184 px horizontal, 90 px vertical), ball **size**, and all **periods** are differential and capture-robust — trust those; treat absolute offsets as capture artifacts (§3, §4).
+> ⚠ **Absolute on-screen positions are capture-relative, not source geometry.** Any X/Y screen ranges measured off a recording depend on where the PAL-overscan play area landed in that capture's frame (and on whether it's a full-screen or cropped grab). The **source** centres the ball at screen **(160, 100)** (the projection's `+160`/`+100`) with the floor near `y ≈ 150`. The **amplitudes** (184 px horizontal, 90 px vertical), ball **size**, and all **periods** are differential and capture-robust — trust those; treat absolute vertical offsets as capture artifacts (§4). The horizontal ones do agree with the source (§3).
 
 ---
 
@@ -47,9 +47,9 @@ PAL vs NTSC then matters in three ways:
 
 - Display: **320 × 200**, lo-res, 5 bitplanes (32 colours). Ball centred near screen **(160, 100)** (the projection adds `+160` / `+100`, `src/globe.s`).
 - Two independent position variables, both integers, updated once per field:
-  - `x` — horizontal ball offset. Starts at **0**, velocity **+1** (moving right).
+  - `x` — horizontal ball offset. Starts at **0**, velocity **+1**. It is a *scroll* offset, so it counts **leftwards**: the ball's centre is at screen **`160 − x`**, and it sets off to the left (§3).
   - `y` — vertical ball offset, derived from a floating-point `fy` (the smooth arc). Starts at the top.
-- Motion is applied on the Amiga via ViewPort scroll offsets (`RxOffset = x`, `RyOffset = -y`) of an oversized 336×216 bitmap, while the wireframe room is held still by counter-scrolling a background plane. **For a browser/canvas recreation none of that plumbing matters** — just translate the pre-rendered ball image to `(screen_x, screen_y)`; the values below are the offsets to apply.
+- Motion is applied on the Amiga via ViewPort scroll offsets (`RxOffset = x`, `RyOffset = -y`) of an oversized 336×216 bitmap, while the wireframe room is held still by counter-scrolling a background plane. **For a browser/canvas recreation none of that plumbing matters** — just translate the pre-rendered ball image to `(screen_x, screen_y)`, with `screen_x = 160 − x`.
 
 ---
 
@@ -58,12 +58,13 @@ PAL vs NTSC then matters in three ways:
 ```
 per field:  x += vx           (vx is +1 or -1, never any other magnitude)
             vx += ax          (ax = 0  -> horizontal speed is CONSTANT, no drag)
-left wall:  if x < -80 :  x = (2*-80) - x ;  vx = -vx ;  play wall sound (pan right)
-right wall: if x > +104:  x = (2*104) - x ;  vx = -vx ;  play wall sound (pan left)
+left wall:  if x < -80 :  x = (2*-80) - x ;  vx = -vx ;  play wall sound (pan right)   # screen RIGHT
+right wall: if x > +104:  x = (2*104) - x ;  vx = -vx ;  play wall sound (pan left)    # screen LEFT
 ```
 
+- **Screen position: `160 − x`** [src, meas]. `x` goes into `RxOffset`, which moves the *window* over the bitmap, so the picture moves the other way. The names "left wall" / "right wall" (`_left`, `_right`, `_boing=2/3`) come from the source and are about `x`; **on screen they are mirrored**: `x = -80` is the ball at the right (centre 240), `x = +104` at the left (centre 56).
 - **Speed: exactly 1 px per update** [src], constant — confirmed by the recording's dead-straight `cx(t)` ramp at **~50 px/s** [meas] (= 1 px/step × ~50 Hz). No acceleration, no damping horizontally.
-- **Travel limits: `x ∈ [-80, +104]`** [src] → amplitude **184 px**. The recording measured the ball-centre range as spanning **184 px** [meas] — exact match on the *amplitude*. (⚠ The absolute figures from that capture — `screen_cx ≈ x + 136`, left edge ~0, right edge ~295 — are **PAL-overscan crop artifacts**, not source. The source centres the ball at screen **X = 160** at `x=0` (the projection's `+160`), so the true mapping is ~`160 + x`. Trust the 184 px amplitude and the `x∈[-80,+104]` limits, not the absolute offsets.)
+- **Travel limits: `x ∈ [-80, +104]`** [src] → amplitude **184 px**. The recording measured the ball-centre range as spanning **184 px** [meas] — exact match on the *amplitude*. The absolute figures agree too: `160 − x` gives centres **56…240**, and with a 111 px ball edges at ~0 and ~295, which is what the capture showed.
 - **Bounce is a mirror reflection** (`x = 2·limit − x`) with instant velocity flip — perfectly elastic, no speed loss.
 - **Timing [meas]:** wall-to-wall traverse = **~3.67 s**, full round trip = **~7.33 s** (184 / 368 steps at ~50 Hz, §1).
 - The horizontal motion **never decays** — the ball oscillates between the two walls forever.
@@ -106,11 +107,11 @@ The ball bitmap never changes; rotation is faked by cycling 14 colour-registers 
 
 - **Rotation phase `D4` steps by exactly 1 every update** [src], wrapped mod 14.
 - **Direction is tied to horizontal velocity:**
-  - moving **right** (`vx ≥ 0`): `D4 -= 1`
-  - moving **left**  (`vx < 0`): `D4 += 1`
+  - `vx ≥ 0` (moving **left** on screen, §3): `D4 -= 1`
+  - `vx < 0` (moving **right** on screen): `D4 += 1`
   - so the spin direction **flips at every wall bounce**, matching the reversal of travel.
 - **One full stripe cycle = 14 updates** → at the ~50 Hz field rate that's **~0.28 s per full stripe march** (≈ 3.6 cycles/s). (Derived from the 1-step/update source constant × the field rate.)
-- The 14 cycled entries are **7 white** (`$0FFF`), **7 red** (`$0F00`), and **1 pink-white highlight** (`$0FDD`) that replaces one of them. The highlight sits at cycle offset **0** when moving right, offset **6** when moving left, so the bright stripe always leads the rotation.
+- The 14 cycled entries are **7 white** (`$0FFF`), **7 red** (`$0F00`), and **1 pink-white highlight** (`$0FDD`) that replaces one of them. The highlight sits at cycle offset **0** when `vx ≥ 0`, offset **6** when `vx < 0`, so the bright stripe always leads the rotation.
 - Each colour is written into **two** palette halves (indices 2–15 and 18–31); the ball's 5th bitplane selects which half, which is also how the "darken the ball over the wireframe floor" effect works. (Static colours: background `$0AAA` grey, ball rim `$0666`, wireframe `$0A0A` magenta.)
 
 ---
@@ -139,15 +140,16 @@ One sample (`boing.samples`, 8-bit signed PCM, 2-byte header then data) is repla
 
 | Event | Trigger | Paula period | Volume (of 64) | Stereo balance |
 |---|---|---|---|---|
-| **Floor bounce** | `_boing=1` | **255** (low pitch, deep) | **63** (≈ max) | `balance = -x · 384` (follows ball position, opposite speaker) |
-| **Left-wall bounce** | `_boing=2` | **160** (higher pitch) | **40** (≈ 0.63×) | **+30000** (pans right — ball is at left) |
-| **Right-wall bounce** | `_boing=3` | **160** | **40** | **−30000** (pans left — ball is at right) |
+| **Floor bounce** | `_boing=1` | **255** (low pitch, deep) | **63** (≈ max) | `balance = -x · 384` (follows the ball on screen; wraps for `x ≥ 86`, see below) |
+| **Left-wall bounce** | `_boing=2` | **160** (higher pitch) | **40** (≈ 0.63×) | **+30000** (pans right — the ball is at the screen's right, §3) |
+| **Right-wall bounce** | `_boing=3` | **160** | **40** | **−30000** (pans left — the ball is at the screen's left) |
 
 - **Resulting sample rate** = `colorclock / period`:
   - Floor (255): **14,037 Hz** NTSC / **13,909 Hz** PAL.
   - Wall (160): **22,372 Hz** NTSC / **22,168 Hz** PAL.
 - The stereo "balance" is implemented as an **inter-aural delay + volume difference** between two Paula channels (the far channel is quieter *and* delayed), not a simple pan — see `src/anim.s` `_Boing`. Wall volume ratio is **40/63 ≈ 0.63** of the floor volume.
-- Floor balance is **proportional to ball X** (`-x·384`); wall balances are **fixed** (`±30000`), because a wall hit always comes fully from one side.
+- Floor balance is **proportional to ball X** (`-x·384`); wall balances are **fixed** (`±30000`), because a wall hit always comes fully from one side. Positive is the right speaker (`_leftRight` = `$06`, channels 1 and 2, leads), so the sound comes from the side the ball is on.
+- **Quirk:** `_Boing` reads only the low word of the balance (`move.w ($12,a6),d4`). For `x ≥ 86` the floor balance `-x·384` is below −32768 and wraps to positive, so a floor bounce at the far left of the screen is heard from the **right**.
 
 ---
 
@@ -171,10 +173,10 @@ rot += (vx>=0 ? -1 : +1);  rot mod 14          # stripe spin (full cycle ~0.28 s
 fy  += trunc(vy/10)                            # gravity arc
 if floor reached: fy reflects; vy = -vy        # ELASTIC (no damping); play floor sound
 x   += vx
-if x < -80 : x = -160 - x; vx = -vx            # left wall  -> wall sound, pan right
-if x > 104 : x =  208 - x; vx = -vx            # right wall -> wall sound, pan left
-draw ball (111×96 px) centred at screen (160 + x, ~100), bouncing over a 90 px vertical range
-   (source geometry: ball centred at 160,100. The 56→240 / cy57→147 figures elsewhere are crop-relative.)
+if x < -80 : x = -160 - x; vx = -vx            # screen right -> wall sound, pan right
+if x > 104 : x =  208 - x; vx = -vx            # screen left  -> wall sound, pan left
+draw ball (111×96 px) centred at screen (160 - x, ~100), bouncing over a 90 px vertical range
+   (source geometry: ball centred at 160,100. x spans 56→240; the cy57→147 figures in §4 are crop-relative.)
 vy  += 1                                        # gravity, applied last
 ```
 
